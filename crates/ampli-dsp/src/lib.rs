@@ -1,9 +1,12 @@
 pub mod amp;
+pub mod asrc;
 pub mod cab_ir;
 pub mod input;
+pub mod mixer;
 pub mod oversample;
 pub mod params;
 pub mod post_fx;
+pub mod rig;
 pub mod stomps;
 pub mod tuner;
 pub mod util;
