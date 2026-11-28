@@ -1,0 +1,27 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+ui/.vite/
+ui/test-results/
+ui/playwright-report/
+.playwright-cli/
+
+# SDD / Superpowers scratch
+.superpowers/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Recordings / User temp
+*.wav
+!crates/ampli-dsp/**/*.wav
+!crates/ampli-audio/**/*.wav
