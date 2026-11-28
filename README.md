@@ -8,9 +8,11 @@ Pengguna audio onboard Realtek (misalnya Realtek ALC897 lewat port `Line In`) da
 
 ## Video Tutorial & Walkthrough
 
-Rekaman interaksi langsung pada aplikasi tersedia di berkas video berikut. Video ini memperlihatkan cara menyalakan mesin audio di mode `WASAPI Exclusive`, membuka tuner, mengganti oversampling `4x`, berganti preset, menambah jalur loopback, membuka drawer preset dan settings, hingga merekam WAV.
+Rekaman interaksi langsung pada aplikasi tersedia pada animasi dan video di bawah ini. Cuplikan ini memperlihatkan cara menyalakan mesin audio di mode `WASAPI Exclusive`, membuka tuner, mengganti oversampling `4x`, berganti preset, menambah jalur loopback, membuka drawer preset dan settings, hingga merekam WAV.
 
-- **Video Walkthrough (WebM, 1280x720):** [Tonton atau unduh `ampliterminal-walkthrough.webm`](docs/media/ampliterminal-walkthrough.webm)
+![Walkthrough AmpliTerminal](docs/media/ampliterminal-preview.gif)
+
+- **Video Resolusi Penuh (WebM, 1280x720):** [Tonton atau unduh `ampliterminal-walkthrough.webm`](docs/media/ampliterminal-walkthrough.webm)
 
 ## Fitur Utama
 
@@ -89,6 +91,3 @@ Semua shortcut otomatis nonaktif saat fokus berada di dalam kolom input teks aga
 4. Klik **START AUDIO** di Top Bar.
 
 Panduan lengkap langkah demi langkah tersedia di [Panduan Instalasi dan Penggunaan](docs/INSTALLATION.md), dan catatan rilis tersedia di [Changelog](CHANGELOG.md).
-
----
-*Catatan: Dokumentasi ini disusun menggunakan ragam bahasa Indonesia semiformal netral tanpa kalibrasi gaya penulisan pribadi.*
