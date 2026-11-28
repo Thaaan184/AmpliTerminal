@@ -52,6 +52,7 @@ pub struct AsrcConsumer {
     integral: f32,
     smoothed_ppm: f32,
     underruns: u32,
+    started: bool,
 }
 
 impl AsrcConsumer {
@@ -90,6 +91,19 @@ impl AsrcConsumer {
     pub fn pull_resampled(&mut self, out_l: &mut [f32], out_r: &mut [f32]) -> AsrcTelemetry {
         let frames = out_l.len().min(out_r.len());
         let avail_frames = (self.consumer.slots() / 2) as f32;
+        if !self.started {
+            if avail_frames < self.target_fill_frames * 0.5 {
+                out_l[..frames].fill(0.0);
+                out_r[..frames].fill(0.0);
+                return AsrcTelemetry {
+                    ppm: 0.0,
+                    status: AsrcStatus::Locked,
+                    underruns: 0,
+                    overruns: 0,
+                };
+            }
+            self.started = true;
+        }
         let err = avail_frames - self.target_fill_frames;
 
         // Damped PI clock-drift controller
@@ -150,6 +164,7 @@ pub fn asrc_pair(capacity_frames: usize, target_fill_frames: f32) -> (AsrcProduc
             integral: 0.0,
             smoothed_ppm: 0.0,
             underruns: 0,
+            started: false,
         },
     )
 }

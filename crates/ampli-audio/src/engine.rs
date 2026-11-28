@@ -424,9 +424,15 @@ impl AudioEngine for HybridWasapiEngine {
                 Ok(og) => {
                     cap_ms = og.format.period_ms;
                     cap_lat = og.format.stream_latency_ms;
-                    let target_prefill = match self.config.safety_ring {
-                        SafetyRing::Tight => (og.format.period_frames as f32 * 0.5).max(48.0),
-                        SafetyRing::Safe => og.format.period_frames as f32,
+                    let target_prefill = if self.config.mode == AudioMode::WasapiExclusive
+                        && og.format.period_frames == ren_frames
+                    {
+                        match self.config.safety_ring {
+                            SafetyRing::Tight => (og.format.period_frames as f32 * 0.5).max(48.0),
+                            SafetyRing::Safe => og.format.period_frames as f32,
+                        }
+                    } else {
+                        (og.format.period_frames as f32 * 1.1).max(ren_frames as f32)
                     };
                     let (mut prod, cons) = asrc_pair(4096, target_prefill);
                     guitar_cons_opt = Some(cons);

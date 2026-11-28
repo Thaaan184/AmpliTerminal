@@ -44,8 +44,8 @@ impl WasapiError {
             format!("HRESULT_0x{:08X}", hr.0 as u32)
         };
         Self {
-            code,
-            message: format!("{context}: {}", err.message()),
+            code: code.clone(),
+            message: format!("{context} ({code}): {}", err.message()),
             recoverable: true,
         }
     }
