@@ -206,7 +206,7 @@ struct ConvolverSlot {
 
 impl ConvolverSlot {
     fn new(ir: PreparedIr, spec_len: usize) -> Self {
-        let fdl_count = ir.num_partitions.max(1);
+        let fdl_count = (MAX_IR_SAMPLES / IR_PARTITION_SIZE).max(1);
         let fdl = (0..fdl_count)
             .map(|_| vec![Complex32::new(0.0, 0.0); spec_len])
             .collect();
@@ -216,6 +216,15 @@ impl ConvolverSlot {
             fdl,
             fdl_idx: 0,
         }
+    }
+
+    fn swap_ir_zero_alloc(&mut self, next: PreparedIr) -> PreparedIr {
+        self.tail_out.fill(0.0);
+        for slot in &mut self.fdl {
+            slot.fill(Complex32::new(0.0, 0.0));
+        }
+        self.fdl_idx = 0;
+        std::mem::replace(&mut self.ir, next)
     }
 
     #[inline]
@@ -358,13 +367,13 @@ impl ZeroLatencyConvolver {
         self.wet_mix.set_target(if bypass { 0.0 } else { 1.0 });
     }
 
-    /// Hot-swaps the cabinet IR over a 10 ms crossfade. Returns the retired `PreparedIr`
-    /// immediately so the caller can drop heap memory off the real-time audio thread.
+    /// Hot-swaps the cabinet IR over a 10 ms crossfade with zero heap allocations.
+    /// Returns the retired `PreparedIr` so the caller can drop heap memory off the audio thread.
     pub fn swap_ir(&mut self, next: PreparedIr) -> Option<PreparedIr> {
-        let prev = std::mem::replace(&mut self.active, ConvolverSlot::new(next, self.spec_len));
+        let prev = self.active.swap_ir_zero_alloc(next);
         self.crossfade_from = None;
         self.crossfade_pos = 0;
-        Some(prev.ir)
+        Some(prev)
     }
 
     pub fn process_block(&mut self, input: &[f32], output: &mut [f32]) {

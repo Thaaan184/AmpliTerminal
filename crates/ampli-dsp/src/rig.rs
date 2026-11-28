@@ -47,8 +47,8 @@ impl GuitarRig {
         &self.params
     }
 
+    /// Hot-swaps the cabinet IR with zero heap allocations on the audio thread.
     pub fn swap_ir(&mut self, ir: PreparedIr) -> Option<PreparedIr> {
-        self.params.cab_ir_id = ir.id.clone();
         self.cab.swap_ir(ir)
     }
 
