@@ -8,21 +8,15 @@ import {
   TELEMETRY_TUNER_BYTES,
 } from "./telemetryDecoder";
 import type {
-  AmpModel,
   AudioConfig,
   BackingStateDto,
-  BusId,
   DeviceCatalog,
   DynamicLineKind,
   EngineStateSnapshot,
-  ModuleId,
-  OversamplingFactor,
-  ParamTarget,
   RigParams,
   RigPreset,
   StripId,
   StripRouting,
-  VocalParams,
 } from "./types";
 
 const DEFAULT_RIG: RigParams = {
@@ -140,6 +134,13 @@ export class MockBrowserBridge implements AudioBridge {
   }
 
   private recomputeMetrics() {
+    this.state.mixer_strips = this.state.mixer_strips.map((s) => ({
+      ...s,
+      paused_exclusive: this.state.mode === "WasapiExclusive" && s.kind === "SystemLoopback",
+      paused_feedback:
+        s.kind === "SystemLoopback" &&
+        (s.device_id === this.state.bus_a_device_id || s.device_id === this.state.bus_b_device_id),
+    }));
     if (this.state.status !== "Running") {
       this.state.buffer_frames = 0;
       this.state.estimated_rtl_ms = 0;
@@ -208,6 +209,7 @@ export class MockBrowserBridge implements AudioBridge {
         paused_feedback: false,
       },
     ];
+    this.recomputeMetrics();
     return id;
   }
 

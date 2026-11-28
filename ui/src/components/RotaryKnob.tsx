@@ -117,7 +117,7 @@ export function RotaryKnob({
         onDoubleClick={handleDoubleClick}
         onWheel={handleWheel}
         onKeyDown={handleKeyDown}
-        className={`relative flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
+        className={`relative flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors ${
           disabled
             ? "border-[var(--color-border)] bg-[var(--color-recessed)] opacity-45 cursor-not-allowed"
             : dragging
