@@ -13,7 +13,8 @@ use windows::Win32::Media::Multimedia::{
     KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
     AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, AvSetMmThreadPriority,
@@ -139,9 +140,16 @@ pub fn init_com_mta() {
 
 pub fn get_device_by_id(device_id: &str) -> Result<IMMDevice, WasapiError> {
     unsafe {
-        init_com_mta();
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-            .map_err(|e| WasapiError::from_win("MMDeviceEnumerator", e))?;
+        let enumerator: IMMDeviceEnumerator =
+            match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+                Ok(e) => e,
+                Err(_) => {
+                    // Use STA on uninitialized UI/main threads so OleInitialize (Tauri drag-drop) never hits RPC_E_CHANGED_MODE.
+                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                        .map_err(|e| WasapiError::from_win("MMDeviceEnumerator", e))?
+                }
+            };
         let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
         enumerator
             .GetDevice(PCWSTR(wide.as_ptr()))

@@ -145,13 +145,18 @@ unsafe fn enumerate_flow(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> V
 }
 
 pub fn enumerate_audio_devices() -> Result<DeviceCatalog, String> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|e| format!("IMMDeviceEnumerator failed: {e}"))?;
-        let render = enumerate_flow(&enumerator, eRender);
-        let capture = enumerate_flow(&enumerator, eCapture);
-        Ok(DeviceCatalog { render, capture })
-    }
+    std::thread::Builder::new()
+        .name("ampli-enum".into())
+        .spawn(|| unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|e| format!("IMMDeviceEnumerator failed: {e}"))?;
+            let render = enumerate_flow(&enumerator, eRender);
+            let capture = enumerate_flow(&enumerator, eCapture);
+            Ok(DeviceCatalog { render, capture })
+        })
+        .map_err(|e| format!("spawn enumerator failed: {e}"))?
+        .join()
+        .map_err(|_| "enumerator thread panicked".to_string())?
 }
