@@ -76,7 +76,7 @@ export function TopTelemetryBar() {
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-elevated)] px-4">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 whitespace-nowrap border-b border-[var(--color-border)] bg-[var(--color-elevated)] px-4 py-1.5">
       {/* Left: Brand, Engine Power, Presets, Tuner */}
       <div className="flex items-center gap-2.5">
         <span className="font-semibold tracking-tight text-[var(--color-ink)]">AmpliTerminal</span>
