@@ -3,7 +3,7 @@
 ## 1. Release Binary Verification
 - Command: `.\ui\node_modules\.bin\tauri.cmd build`
 - Output: `Finished release profile [optimized] target(s) in 1m 51s`
-- Artifact: `target/release/ampli-terminal.exe` (`12,540,928` bytes / ~11.96 MiB)
+- Artifact: `target/release/ampli-terminal.exe` (`12,561,920` bytes / ~11.98 MiB)
 - Note: Bundled `.exe` built cleanly via Tauri v2 (`src-tauri/tauri.conf.json`). Installer bundlers (NSIS/WiX) were not required for standalone portable `.exe` execution.
 
 ## 2. Backend & Hardware Smoke Evidence

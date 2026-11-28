@@ -8,11 +8,9 @@ import { FootswitchButton } from "./FootswitchButton";
 import { CanvasTuner } from "./CanvasTuner";
 
 const FACTORY_IRS = [
-  { id: "factory:1x12_american", label: "1x12 American" },
-  { id: "factory:2x12_british", label: "2x12 British" },
-  { id: "factory:4x12_modern", label: "4x12 Modern" },
-  { id: "factory:4x12_vintage", label: "4x12 Vintage" },
-  { id: "factory:1x15_bass", label: "1x15 Bass" },
+  { id: "1x12-open-clean", label: "1x12 Open Clean" },
+  { id: "4x12-vintage-british", label: "4x12 Vintage British" },
+  { id: "4x12-modern-tight", label: "4x12 Modern Tight" },
 ];
 
 export function SignalChainDeck() {

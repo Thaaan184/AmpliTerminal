@@ -306,14 +306,13 @@ pub struct ZeroLatencyConvolver {
     ring_pos: usize,
     block_pos: usize,
     active: ConvolverSlot,
-    crossfade_from: Option<ConvolverSlot>,
+    standby: ConvolverSlot,
     crossfade_pos: usize,
     crossfade_len: usize,
     lo_cut: Biquad,
     hi_cut: Biquad,
     lo_cut_active: bool,
     hi_cut_active: bool,
-    last_conv_out: f32,
     wet_mix: OnePoleSmoother,
 }
 
@@ -337,14 +336,16 @@ impl ZeroLatencyConvolver {
             ring_pos: 0,
             block_pos: 0,
             active: ConvolverSlot::new(initial_ir, spec_len),
-            crossfade_from: None,
+            standby: ConvolverSlot::new(
+                PreparedIr::from_samples(&[1.0], sr as u32, sr as u32, false),
+                spec_len,
+            ),
             crossfade_pos: crossfade_len,
             crossfade_len,
             lo_cut: Biquad::new(),
             hi_cut: Biquad::new(),
             lo_cut_active: true,
             hi_cut_active: true,
-            last_conv_out: 0.0,
             wet_mix: OnePoleSmoother::new(1.0, 10.0, sr),
         };
         s.set_filters(75.0, 8500.0, false);
@@ -365,13 +366,13 @@ impl ZeroLatencyConvolver {
         self.wet_mix.set_target(if bypass { 0.0 } else { 1.0 });
     }
 
-    /// Hot-swaps the cabinet IR over a 10 ms crossfade with zero heap allocations.
+    /// Hot-swaps the cabinet IR over a 10 ms dual-slot crossfade with zero heap allocations.
     /// Returns the retired `PreparedIr` so the caller can drop heap memory off the audio thread.
     pub fn swap_ir(&mut self, next: PreparedIr) -> Option<PreparedIr> {
-        let prev = self.active.swap_ir_zero_alloc(next);
-        self.crossfade_from = None;
+        let retired = self.standby.swap_ir_zero_alloc(next);
+        std::mem::swap(&mut self.active, &mut self.standby);
         self.crossfade_pos = 0;
-        Some(prev)
+        Some(retired)
     }
 
     pub fn process_block(&mut self, input: &[f32], output: &mut [f32]) {
@@ -381,14 +382,13 @@ impl ZeroLatencyConvolver {
 
             let y_new = self.active.process_sample(&self.in_ring, self.ring_pos, self.block_pos);
             let conv = if self.crossfade_pos < self.crossfade_len {
+                let y_old = self.standby.process_sample(&self.in_ring, self.ring_pos, self.block_pos);
                 let t = self.crossfade_pos as f32 / self.crossfade_len as f32;
                 self.crossfade_pos += 1;
-                self.last_conv_out *= 0.992;
-                self.last_conv_out * (1.0 - t) + y_new * t
+                y_old * (1.0 - t) + y_new * t
             } else {
                 y_new
             };
-            self.last_conv_out = conv;
 
             let mut filtered = conv;
             if self.lo_cut_active {
@@ -410,6 +410,16 @@ impl ZeroLatencyConvolver {
                     &mut self.fft_time,
                     &mut self.fft_spec,
                 );
+                if self.crossfade_pos < self.crossfade_len {
+                    self.standby.advance_partition(
+                        &self.in_ring,
+                        self.ring_pos,
+                        &self.r2c,
+                        &self.c2r,
+                        &mut self.fft_time,
+                        &mut self.fft_spec,
+                    );
+                }
                 self.block_pos = 0;
             }
             self.ring_pos = (self.ring_pos + 1) & (IR_PARTITION_SIZE - 1);

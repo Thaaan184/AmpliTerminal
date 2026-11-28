@@ -156,6 +156,7 @@ pub struct HybridWasapiEngine {
     config: AudioConfig,
     status: EngineStatus,
     fault: Option<EngineFault>,
+    runtime_fault: Arc<std::sync::Mutex<Option<EngineFault>>>,
     master_clock_label: String,
     sample_rate: u32,
     buffer_frames: u32,
@@ -181,6 +182,7 @@ impl HybridWasapiEngine {
             config,
             status: EngineStatus::Idle,
             fault: None,
+            runtime_fault: Arc::new(std::sync::Mutex::new(None)),
             master_clock_label: "--".to_string(),
             sample_rate: 48_000,
             buffer_frames: 0,
@@ -345,9 +347,29 @@ impl Drop for HybridWasapiEngine {
 
 impl AudioEngine for HybridWasapiEngine {
     fn state(&self) -> EngineStateSnapshot {
+        let rt_fault = self.runtime_fault.lock().ok().and_then(|g| g.clone());
+        let (status, fault) = if let Some(f) = rt_fault {
+            (EngineStatus::Fault, Some(f))
+        } else {
+            (self.status, self.fault.clone())
+        };
+        let is_excl = self.config.mode == AudioMode::WasapiExclusive;
+        let mixer_strips = self
+            .dynamic_strips
+            .iter()
+            .cloned()
+            .map(|mut s| {
+                let is_loop = s.kind == DynamicLineKind::SystemLoopback;
+                s.paused_exclusive = is_excl && is_loop;
+                s.paused_feedback = is_loop
+                    && (self.config.bus_a_device_id.as_deref() == Some(s.device_id.as_str())
+                        || self.config.bus_b_device_id.as_deref() == Some(s.device_id.as_str()));
+                s
+            })
+            .collect();
         EngineStateSnapshot {
-            status: self.status,
-            fault: self.fault.clone(),
+            status,
+            fault,
             mode: self.config.mode,
             safety_ring: self.config.safety_ring,
             master_clock_label: self.master_clock_label.clone(),
@@ -362,7 +384,7 @@ impl AudioEngine for HybridWasapiEngine {
             guitar_routing: self.guitar_routing,
             mic_routing: self.mic_routing,
             backing_routing: self.backing_routing,
-            mixer_strips: self.dynamic_strips.clone(),
+            mixer_strips,
             recording_active: self.recording_active,
             direct_monitor_hint_dismissed: self.config.direct_monitor_hint_dismissed,
         }
@@ -371,6 +393,9 @@ impl AudioEngine for HybridWasapiEngine {
     fn start(&mut self) -> Result<EngineStateSnapshot, String> {
         let _ = self.stop();
         self.fault = None;
+        if let Ok(mut g) = self.runtime_fault.lock() {
+            *g = None;
+        }
         self.resolve_defaults_if_missing()?;
 
         let bus_a_id = self
@@ -510,6 +535,30 @@ impl AudioEngine for HybridWasapiEngine {
             ));
         }
 
+        // Dynamic lines capture (HardwareCapture or SystemLoopback, skipped when paused by Exclusive or feedback guard)
+        let is_excl = self.config.mode == AudioMode::WasapiExclusive;
+        let mut dyn_consumers: Vec<Option<AsrcConsumer>> = Vec::with_capacity(MAX_DYNAMIC_LINES);
+        for d in self.dynamic_strips.iter().take(MAX_DYNAMIC_LINES) {
+            let is_loop = d.kind == DynamicLineKind::SystemLoopback;
+            let paused_excl = is_excl && is_loop;
+            let paused_fb = is_loop
+                && (d.device_id == bus_a_id
+                    || self.config.bus_b_device_id.as_deref() == Some(d.device_id.as_str()));
+            if paused_excl || paused_fb {
+                dyn_consumers.push(None);
+            } else {
+                let (prod, cons) = asrc_pair(4096, 480.0);
+                dyn_consumers.push(Some(cons));
+                aux_joins.push(Self::spawn_capture_thread(
+                    d.device_id.clone(),
+                    is_loop,
+                    prod,
+                    Arc::clone(&stop_flag),
+                    err_tx.clone(),
+                ));
+            }
+        }
+
         // Concurrent Bus B render (Shared Low-Latency IAudioClient3 + ASRC, active in BOTH Exclusive and Multi-App!)
         let mut bus_b_prod_opt: Option<AsrcProducer> = None;
         self.bus_b_active = false;
@@ -587,6 +636,7 @@ impl AudioEngine for HybridWasapiEngine {
 
         // Spawn master Bus A render + DSP thread
         let hub = Arc::clone(&self.hub);
+        let rt_fault_ref = Arc::clone(&self.runtime_fault);
         let sf = Arc::clone(&stop_flag);
         let rig_params = self.cached_rig_params.clone();
         let rec_dir = PathBuf::from(&self.config.recording_dir);
@@ -630,6 +680,8 @@ impl AudioEngine for HybridWasapiEngine {
                 let mut bus_b_l = vec![0.0_f32; 2048];
                 let mut bus_b_r = vec![0.0_f32; 2048];
                 let mut bus_b_interleaved = vec![0.0_f32; 4096];
+                let mut dyn_l: Vec<Vec<f32>> = (0..MAX_DYNAMIC_LINES).map(|_| vec![0.0_f32; 2048]).collect();
+                let mut dyn_r: Vec<Vec<f32>> = (0..MAX_DYNAMIC_LINES).map(|_| vec![0.0_f32; 2048]).collect();
 
                 if unsafe { opened_bus_a.client.Start() }.is_err() {
                     return;
@@ -637,6 +689,17 @@ impl AudioEngine for HybridWasapiEngine {
 
                 let mut callback_idx = 0_u32;
                 while !sf.load(Ordering::Acquire) {
+                    if let Ok(err) = err_rx.try_recv() {
+                        if let Ok(mut g) = rt_fault_ref.lock() {
+                            *g = Some(EngineFault {
+                                code: err.code,
+                                message: err.message,
+                                recoverable: err.recoverable,
+                            });
+                        }
+                        hub.engine_status.store(2, Ordering::Relaxed);
+                        break;
+                    }
                     if let Some(ev) = opened_bus_a.event.as_ref() {
                         ev.wait(25);
                     }
@@ -742,8 +805,16 @@ impl AudioEngine for HybridWasapiEngine {
                         )
                     };
 
-                    // 3. Pull Backing Track
+                    // 3. Pull Backing Track & Dynamic Lines
                     backing.pull_audio(&mut b_l[..n], &mut b_r[..n]);
+                    for (idx, cons_opt) in dyn_consumers.iter_mut().enumerate() {
+                        if let Some(cons) = cons_opt.as_mut() {
+                            cons.pull_resampled(&mut dyn_l[idx][..n], &mut dyn_r[idx][..n]);
+                        } else {
+                            dyn_l[idx][..n].fill(0.0);
+                            dyn_r[idx][..n].fill(0.0);
+                        }
+                    }
 
                     // 4. Mix & Safety Limit
                     let inputs = MixerInputs {
@@ -752,8 +823,18 @@ impl AudioEngine for HybridWasapiEngine {
                         mic: mic_slice,
                         backing_l: Some(&b_l[..n]),
                         backing_r: Some(&b_r[..n]),
-                        dynamic_l: [&[]; MAX_DYNAMIC_LINES],
-                        dynamic_r: [&[]; MAX_DYNAMIC_LINES],
+                        dynamic_l: [
+                            &dyn_l[0][..n],
+                            &dyn_l[1][..n],
+                            &dyn_l[2][..n],
+                            &dyn_l[3][..n],
+                        ],
+                        dynamic_r: [
+                            &dyn_r[0][..n],
+                            &dyn_r[1][..n],
+                            &dyn_r[2][..n],
+                            &dyn_r[3][..n],
+                        ],
                     };
                     let meters = mixer.mix_block(
                         &inputs,
@@ -762,13 +843,28 @@ impl AudioEngine for HybridWasapiEngine {
                     );
 
                     // 5. Write Bus A render buffer
-                    if let Ok(dst) = unsafe { ren_client.GetBuffer(n as u32) } {
-                        if let Some(nn) = std::ptr::NonNull::new(dst) {
-                            unsafe {
-                                encode_stereo_to_wasapi(&bus_a_l[..n], &bus_a_r[..n], n, &opened_bus_a.format, nn)
-                            };
+                    match unsafe { ren_client.GetBuffer(n as u32) } {
+                        Ok(dst) => {
+                            if let Some(nn) = std::ptr::NonNull::new(dst) {
+                                unsafe {
+                                    encode_stereo_to_wasapi(&bus_a_l[..n], &bus_a_r[..n], n, &opened_bus_a.format, nn)
+                                };
+                            }
+                            let _ = unsafe { ren_client.ReleaseBuffer(n as u32, 0) };
                         }
-                        let _ = unsafe { ren_client.ReleaseBuffer(n as u32, 0) };
+                        Err(e) => {
+                            if e.code() == AUDCLNT_E_DEVICE_INVALIDATED {
+                                if let Ok(mut g) = rt_fault_ref.lock() {
+                                    *g = Some(EngineFault {
+                                        code: "AUDCLNT_E_DEVICE_INVALIDATED".to_string(),
+                                        message: format!("Bus A render device invalidated: {e}"),
+                                        recoverable: true,
+                                    });
+                                }
+                                hub.engine_status.store(2, Ordering::Relaxed);
+                                break;
+                            }
+                        }
                     }
 
                     // 6. Forward Bus B & WAV Recorder
@@ -854,7 +950,7 @@ impl AudioEngine for HybridWasapiEngine {
                     let _ = r.stop();
                 }
                 let _ = unsafe { opened_bus_a.client.Stop() };
-                let _ = (METER_FLAG_PAUSED_EXCL, METER_FLAG_PAUSED_FEEDBACK, err_rx);
+                let _ = (METER_FLAG_PAUSED_EXCL, METER_FLAG_PAUSED_FEEDBACK);
             })
             .map_err(|e| format!("spawn master dsp failed: {e}"))?;
 
@@ -873,6 +969,9 @@ impl AudioEngine for HybridWasapiEngine {
     fn stop(&mut self) -> Result<EngineStateSnapshot, String> {
         if let Some(w) = self.worker.take() {
             w.shutdown();
+        }
+        if let Ok(mut g) = self.runtime_fault.lock() {
+            *g = None;
         }
         self.status = EngineStatus::Idle;
         self.buffer_frames = 0;
@@ -953,11 +1052,27 @@ impl AudioEngine for HybridWasapiEngine {
             paused_feedback: false,
         });
         let _ = save_config(&self.config_path, &self.config);
+        if self.status == EngineStatus::Running {
+            let _ = self.start();
+        }
         Ok(id)
     }
 
     fn remove_line(&mut self, line_id: u32) -> Result<(), String> {
         self.dynamic_strips.retain(|s| s.id != line_id);
+        self.config.dynamic_lines = self
+            .dynamic_strips
+            .iter()
+            .map(|s| SavedDynamicLine {
+                kind: s.kind,
+                device_id: s.device_id.clone(),
+                label: s.label.clone(),
+            })
+            .collect();
+        let _ = save_config(&self.config_path, &self.config);
+        if self.status == EngineStatus::Running {
+            let _ = self.start();
+        }
         Ok(())
     }
 

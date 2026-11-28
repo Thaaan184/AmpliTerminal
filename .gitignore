@@ -25,3 +25,9 @@ Thumbs.db
 *.wav
 !crates/ampli-dsp/**/*.wav
 !crates/ampli-audio/**/*.wav
+
+# Playwright output
+test-results/
+ui/test-results/
+playwright-report/
+ui/playwright-report/

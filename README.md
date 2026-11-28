@@ -18,7 +18,7 @@ Rekaman interaksi langsung pada aplikasi tersedia di berkas video berikut. Video
 - **Input Hi-Z & Chromatic Tuner:** Pengaturan Gain (`-24` hingga `+24 dB`), saklar Bright EQ, Phase Invert, serta tuner YIN kromatik terintegrasi (`T`).
 - **Stompboxes:** `Noise Gate` (dengan hysteresis), `Compressor`, `Overdrive`, dan `Distortion`.
 - **Amp Head:** Tersedia tiga karakter ampli (`Clean`, `Crunch`, `HighGain`). Setiap model dilengkapi kontrol Gain, Bass, Mid, Treble, Presence, Master, serta pilihan minimum-phase IIR oversampling (`1x`, `2x`, `4x`).
-- **Zero-Latency Cab IR:** Convolver terpartisi seragam ini membawa 5 IR bawaan (`1x12 American`, `2x12 British`, `4x12 Modern`, `4x12 Vintage`, `1x15 Bass`). Anda juga dapat memuat berkas `.wav` kustom dengan crossfade 10 ms bebas klik serta mengatur filter Lo-Cut dan Hi-Cut.
+- **Zero-Latency Cab IR:** Convolver terpartisi seragam ini membawa 3 IR bawaan (`1x12 Open Clean`, `4x12 Vintage British`, `4x12 Modern Tight`). Anda juga dapat memuat berkas `.wav` kustom dengan crossfade 10 ms bebas klik serta mengatur filter Lo-Cut dan Hi-Cut.
 - **Post FX:** `Chorus`, `Delay` dengan tombol dan shortcut **Tap Tempo** (`D`), dan `Reverb`.
 
 ### 2. Multi-Line Mixer & Hybrid WASAPI Matrix (`crates/ampli-audio`)
@@ -55,7 +55,7 @@ Angka di bawah ini diambil langsung dari eksekusi di perangkat uji Windows denga
 | **Estimasi Honest RTL** | Realtek `144f` + floor `1.5 ms` | `9.0 ms` (`Tight 0.5x`) / `10.5 ms` (`Safe 1.0x`) |
 | **Rust Workspace Tests** | `cargo test --workspace` | `24/24` lulus (`0` error, `0` warning) |
 | **UI Unit & Playwright E2E** | Vitest + Chromium (`1440`, `1280`, `1024`, `768`) | Vitest `3/3` lulus, E2E `5/5` lulus, `0` overflow, knob `>= 44x44px` |
-| **Release Binary Build** | `tauri build` (`target/release/ampli-terminal.exe`) | Terkompilasi bersih (`12,540,928` byte) |
+| **Release Binary Build** | `tauri build` (`target/release/ampli-terminal.exe`) | Terkompilasi bersih (`12,561,920` byte) |
 
 ## Galeri Antarmuka
 
