@@ -683,6 +683,11 @@ impl AudioEngine for HybridWasapiEngine {
                 let mut dyn_l: Vec<Vec<f32>> = (0..MAX_DYNAMIC_LINES).map(|_| vec![0.0_f32; 2048]).collect();
                 let mut dyn_r: Vec<Vec<f32>> = (0..MAX_DYNAMIC_LINES).map(|_| vec![0.0_f32; 2048]).collect();
 
+                if let Ok(_init_dst) = unsafe { ren_client.GetBuffer(ren_frames) } {
+                    let _ = unsafe {
+                        ren_client.ReleaseBuffer(ren_frames, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)
+                    };
+                }
                 if unsafe { opened_bus_a.client.Start() }.is_err() {
                     return;
                 }
@@ -701,7 +706,9 @@ impl AudioEngine for HybridWasapiEngine {
                         break;
                     }
                     if let Some(ev) = opened_bus_a.event.as_ref() {
-                        ev.wait(25);
+                        if ev.wait(25) != 0 {
+                            continue;
+                        }
                     }
 
                     // Drain control commands lock-free
@@ -762,9 +769,13 @@ impl AudioEngine for HybridWasapiEngine {
                         }
                     }
 
-                    let pad = unsafe { opened_bus_a.client.GetCurrentPadding().unwrap_or(0) };
-                    let total = unsafe { opened_bus_a.client.GetBufferSize().unwrap_or(ren_frames) };
-                    let avail = total.saturating_sub(pad) as usize;
+                    let avail = if is_excl {
+                        ren_frames as usize
+                    } else {
+                        let pad = unsafe { opened_bus_a.client.GetCurrentPadding().unwrap_or(0) };
+                        let total = unsafe { opened_bus_a.client.GetBufferSize().unwrap_or(ren_frames) };
+                        total.saturating_sub(pad) as usize
+                    };
                     if avail == 0 {
                         continue;
                     }
