@@ -883,7 +883,10 @@ impl AudioEngine for HybridWasapiEngine {
         Ok(self.state())
     }
 
-    fn apply_config(&mut self, cfg: AudioConfig) -> Result<EngineStateSnapshot, String> {
+    fn apply_config(&mut self, mut cfg: AudioConfig) -> Result<EngineStateSnapshot, String> {
+        if cfg.recording_dir.trim().is_empty() {
+            cfg.recording_dir = self.config.recording_dir.clone();
+        }
         self.config = cfg;
         save_config(&self.config_path, &self.config)?;
         if self.status == EngineStatus::Running {
